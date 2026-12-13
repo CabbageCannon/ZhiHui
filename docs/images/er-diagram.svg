@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="455" viewBox="0 0 1000 455">
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#587568"/></marker></defs>
+<rect width="1000" height="455" fill="white"/>
+<g fill="none" stroke="#587568" stroke-width="1.5" marker-end="url(#a)">
+<path d="M240 65H385"/><path d="M605 65H750"/><path d="M495 100V195"/><path d="M495 265V360"/>
+<path d="M130 100V195"/><path d="M130 100V148H345V230H385"/><path d="M860 100V195"/><path d="M860 265V360"/>
+<path d="M240 395H300V120H420V100"/>
+</g>
+<g fill="#43594d" font-family="Microsoft YaHei, sans-serif" font-size="16" text-anchor="middle">
+<text x="312" y="52">投稿 1:N</text><text x="678" y="52">署名 1:N</text><text x="550" y="154">分配 1:N</text><text x="550" y="321">评审 1:0..1</text>
+<text x="60" y="154">领域 1:N</text><text x="235" y="139">专家 1:N</text><text x="917" y="154">关联 1:N</text><text x="917" y="321">归属 N:1</text><text x="294" y="285" transform="rotate(-90 294 285)">附件 N:1</text>
+</g>
+<g fill="#f6f9f7" stroke="#819c8c" stroke-width="1.5">
+<rect x="20" y="30" width="220" height="70" rx="5"/><rect x="385" y="30" width="220" height="70" rx="5"/><rect x="750" y="30" width="220" height="70" rx="5"/>
+<rect x="20" y="195" width="220" height="70" rx="5"/><rect x="385" y="195" width="220" height="70" rx="5"/><rect x="750" y="195" width="220" height="70" rx="5"/>
+<rect x="20" y="360" width="220" height="70" rx="5"/><rect x="385" y="360" width="220" height="70" rx="5"/><rect x="750" y="360" width="220" height="70" rx="5"/>
+</g>
+<g fill="#283f32" font-family="Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle">
+<text x="130" y="60">users</text><text x="130" y="83" font-size="15">用户与专家</text>
+<text x="495" y="60">papers</text><text x="495" y="83" font-size="15">论文与状态</text>
+<text x="860" y="60">paper_authors</text><text x="860" y="83" font-size="15">作者与两种次序</text>
+<text x="130" y="225">expert_keywords</text><text x="130" y="248" font-size="15">专家双语领域词</text>
+<text x="495" y="225">assignments</text><text x="495" y="248" font-size="15">分配草案与发布</text>
+<text x="860" y="225">author_affiliations</text><text x="860" y="248" font-size="15">作者单位多对多桥表</text>
+<text x="130" y="390">files</text><text x="130" y="413" font-size="15">正文 补充材料 定稿</text>
+<text x="495" y="390">reviews</text><text x="495" y="413" font-size="15">结构化评审与意见</text>
+<text x="860" y="390">affiliations</text><text x="860" y="413" font-size="15">两级单位与邮编</text>
+</g></svg>
