@@ -1,6 +1,7 @@
 import csv
 from io import StringIO
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import ValidationError
@@ -9,6 +10,14 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..db import get_db
+from ..matching import (
+    MIN_SIMILARITY,
+    EmbeddingUnavailable,
+    cosine,
+    embed,
+    expert_text,
+    paper_text,
+)
 from ..models import (
     Assignment,
     ConferenceSetting,
@@ -262,7 +271,9 @@ def assignments(db: Session = Depends(get_db)):
 
 
 @router.post("/assignments/auto")
-def auto_assign(db: Session = Depends(get_db)):
+def auto_assign(
+    strategy: Literal["keyword", "vector"] = "keyword", db: Session = Depends(get_db)
+):
     papers = db.scalars(
         select(Paper)
         .where(Paper.status == "submitted")
@@ -272,32 +283,81 @@ def auto_assign(db: Session = Depends(get_db)):
         select(User).where(User.role == "expert", User.is_reviewer.is_(True))
     ).all()
     required = settings(db)["reviewers_per_paper"]
+    papers = [paper for paper in papers if len(paper.assignments) < required]
+    loads = {expert.id: workload(db, expert.id) for expert in experts}
+    experts = [expert for expert in experts if loads[expert.id] < expert.capacity]
     warnings = []
-    created = 0
+    paper_vectors = {}
+    expert_vectors = {}
+    if strategy == "vector" and papers:
+        vector_experts = [expert for expert in experts if expert.keywords]
+        if vector_experts:
+            try:
+                vectors = iter(
+                    embed(
+                        [paper_text(paper) for paper in papers]
+                        + [expert_text(expert) for expert in vector_experts]
+                    )
+                )
+                paper_vectors = {paper.id: next(vectors) for paper in papers}
+                expert_vectors = {expert.id: next(vectors) for expert in vector_experts}
+            except EmbeddingUnavailable:
+                strategy = "keyword"
+                warnings.append(
+                    f"无法使用本地向量模型 {config.OLLAMA_EMBEDDING_MODEL}，本次已改用关键词匹配。"
+                )
+
+    created = []
     for paper in papers:
         existing = {a.expert_id for a in paper.assignments}
-        candidates = [
-            (match_score(paper, expert), workload(db, expert.id), expert)
-            for expert in experts
-            if expert.id not in existing
-            and not conflict(paper, expert, db)
-            and workload(db, expert.id) < expert.capacity
-        ]
-        candidates.sort(key=lambda row: (-row[0], row[1], row[2].id))
-        need = max(0, required - len(existing))
-        chosen = [row for row in candidates if row[0] > 0][:need]
-        for score, _, expert in chosen:
-            db.add(Assignment(paper_id=paper.id, expert_id=expert.id, score=score))
-            created += 1
-        db.flush()
+        candidates = []
+        for expert in experts:
+            if (
+                expert.id in existing
+                or loads[expert.id] >= expert.capacity
+                or conflict(paper, expert, db)
+            ):
+                continue
+            hits = match_score(paper, expert)
+            similarity = None
+            if strategy == "vector":
+                if expert.id not in expert_vectors:
+                    continue
+                similarity = cosine(paper_vectors[paper.id], expert_vectors[expert.id])
+                if similarity < MIN_SIMILARITY:
+                    continue
+            elif hits == 0:
+                continue
+            candidates.append((similarity, hits, expert))
+        candidates.sort(
+            key=lambda row: (
+                -row[0] if row[0] is not None else 0,
+                -row[1],
+                loads[row[2].id],
+                row[2].id,
+            )
+        )
+        need = required - len(existing)
+        chosen = candidates[:need]
+        for similarity, hits, expert in chosen:
+            item = Assignment(paper_id=paper.id, expert_id=expert.id, score=hits)
+            db.add(item)
+            created.append((item, similarity))
+            loads[expert.id] += 1
         if len(chosen) < need:
+            criteria = "语义相似度" if strategy == "vector" else "关键词"
             warnings.append(
-                f"{paper.number}：还缺 {need - len(chosen)} 位专家，请检查关键词、利益冲突或评审容量，或手动调整。"
+                f"{paper.number}：还缺 {need - len(chosen)} 位专家，请检查{criteria}、利益冲突或评审容量，或手动调整。"
             )
     db.commit()
+    label = "向量" if strategy == "vector" else "关键词"
     return {
-        "message": f"新增 {created} 条未发布映射；已有映射保留",
+        "message": f"{label}匹配新增 {len(created)} 条未发布映射，已有映射保留。",
         "warnings": warnings,
+        "strategy": strategy,
+        "similarities": {
+            item.id: round(score, 3) for item, score in created if score is not None
+        },
     }
 
 

@@ -21,6 +21,7 @@ export function AllocationPage() {
   const mappings = useApi<Assignment[]>("/admin/assignments");
   const action = useAction();
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [similarities, setSimilarities] = useState<Record<number, number>>({});
   const [paperId, setPaperId] = useState("");
   const [expertId, setExpertId] = useState("");
   const reload = () => {
@@ -28,12 +29,27 @@ export function AllocationPage() {
     experts.reload();
     mappings.reload();
   };
+  async function generateDraft(strategy: "keyword" | "vector") {
+    setWarnings([]);
+    const result = await action.run(() =>
+      api<{
+        message: string;
+        warnings: string[];
+        similarities: Record<number, number>;
+      }>(`/admin/assignments/auto?strategy=${strategy}`, json("POST")),
+    );
+    if (result) {
+      setWarnings([result.message, ...result.warnings]);
+      setSimilarities(result.similarities);
+      reload();
+    }
+  }
   return (
     <>
       <PageHeading
         eyebrow="REVIEW ALLOCATION"
         title="评审分配"
-        description="关键词匹配、利益冲突排除和容量控制，共同构成可解释的评审方案。"
+        description="按关键词或语义匹配专家，分配时检查利益冲突和评审容量。"
       />
       <div className="allocation-intro">
         <div>
@@ -41,7 +57,7 @@ export function AllocationPage() {
           <div>
             <h3>先生成草案，再发布任务</h3>
             <p>
-              自动分配只选择关键词匹配的专家；手动分配可补充其他方向专家，但仍检查利益冲突与容量。
+              向量匹配使用论文标题、摘要、关键词和专家领域关键词。模型不可用时，会改用关键词匹配。
             </p>
           </div>
         </div>
@@ -49,21 +65,17 @@ export function AllocationPage() {
           <button
             className="button"
             disabled={action.busy}
-            onClick={async () => {
-              const r = await action.run(() =>
-                api<{ message: string; warnings: string[] }>(
-                  "/admin/assignments/auto",
-                  json("POST"),
-                ),
-              );
-              if (r) {
-                setWarnings([r.message, ...r.warnings]);
-                reload();
-              }
-            }}
+            onClick={() => generateDraft("keyword")}
           >
             <Shuffle size={17} />
-            自动生成草案
+            关键词生成草案
+          </button>
+          <button
+            className="button"
+            disabled={action.busy}
+            onClick={() => generateDraft("vector")}
+          >
+            {action.busy ? "正在处理…" : "向量匹配生成草案"}
           </button>
           <button
             className="button primary"
@@ -217,6 +229,8 @@ export function AllocationPage() {
                                         : "已发布"
                                       : "未发布草案"}{" "}
                                     · 关键词命中 {m.score}
+                                    {similarities[m.id] !== undefined &&
+                                      ` · 语义相似度 ${similarities[m.id].toFixed(3)}`}
                                   </small>
                                 </div>
                                 {!m.published && (
@@ -238,8 +252,14 @@ export function AllocationPage() {
                                             ),
                                           "映射已删除",
                                         )
-                                      )
+                                      ) {
+                                        setSimilarities((scores) => {
+                                          const remaining = { ...scores };
+                                          delete remaining[m.id];
+                                          return remaining;
+                                        });
                                         reload();
+                                      }
                                     }}
                                   >
                                     移除

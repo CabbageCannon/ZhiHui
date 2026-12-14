@@ -254,6 +254,75 @@ def test_conflicts_capacity_and_unmatched_warning(clients):
     assert generated["warnings"]
 
 
+def test_vector_assignment_finds_related_expert_without_exact_keyword(
+    clients, monkeypatch
+):
+    import json
+    from io import BytesIO
+
+    from app import matching
+    from app.schemas import ExpertInput
+
+    admin = clients("admin")
+    experts = assert_ok(admin.get("/api/admin/experts"))
+    keywords = [
+        ("同单位", "Conflict"),
+        ("海洋物理", "Ocean Physics"),
+        ("关系查询优化", "Relational Query Optimization"),
+    ]
+    for expert, (zh, en) in zip(experts, keywords, strict=True):
+        data = {key: expert[key] for key in ExpertInput.model_fields}
+        data["keywords"] = [{"zh": zh, "en": en}]
+        if zh == "同单位":
+            data["organization"] = "南方科技大学（示例）"
+        assert_ok(admin.put(f"/api/admin/experts/{expert['id']}", json=data))
+
+    def local_embeddings(request, timeout):
+        assert request.full_url == "http://127.0.0.1:11434/api/embed"
+        texts = json.loads(request.data)["input"]
+        assert texts[0].startswith("Instruct:") and "数据检索" in texts[0]
+        assert not any("@conference.example.com" in text for text in texts)
+        vectors = [
+            [0, 3]
+            if "海洋物理" in text
+            else [3, 0.3]
+            if "关系查询优化" in text
+            else [2, 0]
+            for text in texts
+        ]
+        return BytesIO(json.dumps({"embeddings": vectors}).encode())
+
+    monkeypatch.setattr(matching, "urlopen", local_embeddings)
+    result = assert_ok(admin.post("/api/admin/assignments/auto?strategy=vector"))
+    assignments = assert_ok(admin.get("/api/admin/assignments"))
+    draft = [item for item in assignments if item["paper_id"] == 1]
+    assert [item["expert_id"] for item in draft] == [experts[2]["id"]]
+    assert draft[0]["score"] == 0 and not draft[0]["published"]
+    assert result["strategy"] == "vector" and result["warnings"]
+    assert result["similarities"][str(draft[0]["id"])] > 0.99
+    assert assert_ok(clients("expert3").get("/api/reviews")) == []
+
+
+def test_vector_assignment_falls_back_when_ollama_is_unavailable(clients, monkeypatch):
+    from urllib.error import URLError
+
+    from app import matching
+
+    def unavailable(request, timeout):
+        raise URLError("local service unavailable")
+
+    monkeypatch.setattr(matching, "urlopen", unavailable)
+    admin = clients("admin")
+    result = assert_ok(admin.post("/api/admin/assignments/auto?strategy=vector"))
+    assert result["strategy"] == "keyword" and not result["similarities"]
+    assert any("改用关键词匹配" in warning for warning in result["warnings"])
+    assigned = assert_ok(admin.get("/api/admin/assignments"))
+    assert (
+        len([item for item in assigned if item["paper_id"] == 1 and item["score"] > 0])
+        == 2
+    )
+
+
 def test_complete_review_decision_and_final_workflow(clients):
     admin, author = clients("admin"), clients("author")
     assert (
