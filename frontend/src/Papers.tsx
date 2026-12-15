@@ -962,6 +962,80 @@ export function PaperEditor() {
   );
 }
 
+type ReviewAnalysis = {
+  summary: string;
+  strengths: string[];
+  weaknesses: string[];
+  disagreements: string[];
+  suggestions: string[];
+};
+
+function ReviewAnalysisPanel({ paperId }: { paperId: number }) {
+  const action = useAction();
+  const [analysis, setAnalysis] = useState<ReviewAnalysis>();
+
+  return (
+    <section className="panel tinted" aria-labelledby="ai-review-title">
+      <div className="panel-heading">
+        <h3 id="ai-review-title">AI 评审意见分析</h3>
+        <button
+          type="button"
+          className="button compact"
+          disabled={action.busy}
+          onClick={async () => {
+            const result = await action.run(() =>
+              api<ReviewAnalysis>(
+                `/admin/papers/${paperId}/ai-analysis`,
+                json("POST"),
+              ),
+            );
+            if (result) setAnalysis(result);
+          }}
+        >
+          {action.busy
+            ? "正在分析…"
+            : analysis || action.error
+              ? "重新分析"
+              : "AI 评审分析"}
+        </button>
+      </div>
+      <p className="muted">将去标识化的评审意见发送至 DeepSeek，供管理员参考。</p>
+      <Feedback error={action.error} />
+      <div aria-live="polite">
+        {analysis && (
+          <>
+            <h4>综合评价</h4>
+            <p className="preserve-text">{analysis.summary}</p>
+            {(
+              [
+                ["论文优势", analysis.strengths],
+                ["主要不足", analysis.weaknesses],
+                ["评审分歧", analysis.disagreements],
+                ["处理建议", analysis.suggestions],
+              ] as const
+            ).map(([title, items]) => (
+              <div key={title}>
+                <h4>{title}</h4>
+                {items.length ? (
+                  <ul>
+                    {items.map((item, index) => (
+                      <li className="preserve-text" key={index}>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted">评审意见中未发现此项。</p>
+                )}
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function PaperDetail() {
   const { id } = useParams();
   const { user } = useApp();
@@ -1127,6 +1201,9 @@ export function PaperDetail() {
           {p.reviews.length > 0 && (
             <>
               <h2>匿名评审意见</h2>
+              {user?.role === "admin" && p.status === "reviewed" && (
+                <ReviewAnalysisPanel key={p.id} paperId={p.id} />
+              )}
               {p.reviews.map((r, i) => (
                 <ReviewSummary key={i} review={r} index={i} />
               ))}

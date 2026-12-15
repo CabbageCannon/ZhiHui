@@ -68,6 +68,20 @@ ollama pull qwen3-embedding:0.6b
 
 两种方式都检查利益冲突和剩余容量，并保留已有映射。想重新匹配某篇已有草案的论文，可先移除该论文的未发布映射，再生成。专家只能看到管理员已发布的任务。
 
+## AI 评审意见分析
+
+所有已分配专家正式提交后，管理员可在「论文管理」打开待决定录用的论文，点击匿名评审意见区的「AI 评审分析」。综合评价、论文优势、主要不足、评审分歧和处理建议仅保存在当前页面。刷新后可以重新分析，录用决定仍由管理员发布。
+
+在本地 `backend/.env` 中配置以下变量，对照 `backend/.env.example`。密钥仅保存在后端。
+
+```dotenv
+DEEPSEEK_API_KEY=
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-flash
+```
+
+设置有效的密钥后，可从项目根目录运行 `.\scripts\start.ps1 -Install` 安装新增 SDK、重新构建并启动。每次点击会向 DeepSeek 发送论文关键词、评审选项和去标识化后的评语。正文、附件和账号字段不在请求中。建议使用演示数据测试，真实会议请先确认政策允许将评语发送至外部服务。
+
 ## 邮件与数据库
 
 默认 `MAIL_MODE=local`：不对外发送邮件，管理员在“邮件发件箱”展开邮件查看初始密码。注册响应不会返回密码。真实发送请将 `backend/.env.example` 复制为 `backend/.env`，设置 `MAIL_MODE=smtp` 和 SMTP 参数；失败记录可在后台重试。SMTP 发送经 API 请求同步处理，适合课程规模，批量大规模投递应改为后台队列。

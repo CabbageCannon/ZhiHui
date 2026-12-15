@@ -149,6 +149,14 @@ class ReviewInput(Input):
         return self
 
 
+class ReviewAnalysis(Input):
+    summary: str = Field(min_length=1)
+    strengths: list[str]
+    weaknesses: list[str]
+    disagreements: list[str]
+    suggestions: list[str]
+
+
 class Settings(Input):
     name: str = Field(min_length=1, max_length=200)
     short_name: str = Field(min_length=1, max_length=60)

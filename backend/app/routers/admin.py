@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import config
+from ..ai_service import analyze_reviews, review_analysis_input
 from ..db import get_db
 from ..matching import (
     MIN_SIMILARITY,
@@ -35,6 +36,7 @@ from ..schemas import (
     DecisionInput,
     ExpertInput,
     MappingInput,
+    ReviewAnalysis,
     Settings,
     TalkInput,
     TopicInput,
@@ -239,6 +241,21 @@ def papers(
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     rows = db.scalars(query.order_by(Paper.id.desc()).offset(offset).limit(limit)).all()
     return {"items": [paper_data(p, user) for p in rows], "total": total}
+
+
+@router.post("/papers/{paper_id}/ai-analysis", response_model=ReviewAnalysis)
+def ai_analysis(paper_id: int, db: Session = Depends(get_db)):
+    paper = db.get(Paper, paper_id)
+    if not paper:
+        fail("论文不存在", 404)
+    if paper.status != "reviewed":
+        fail("论文须处于评审意见已返回、待录用决定的状态", 409)
+    assignments = [assignment for assignment in paper.assignments if assignment.published]
+    if not assignments or not all(a.review and a.review.submitted for a in assignments):
+        fail("须等待所有已分配专家提交评审后再生成分析", 409)
+    payload = review_analysis_input(paper, assignments, db.get(User, paper.owner_id))
+    db.close()
+    return analyze_reviews(payload)
 
 
 @router.post("/papers/{paper_id}/decision")

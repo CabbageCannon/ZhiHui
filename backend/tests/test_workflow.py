@@ -1,7 +1,11 @@
 import csv
 import io
+import json
 import re
 
+import httpx
+
+from app import ai_service, config
 from app.seed import sample_pdf
 
 
@@ -375,6 +379,86 @@ def test_complete_review_decision_and_final_workflow(clients):
     assert result["status"] == "final_submitted"
     assert {f["kind"] for f in result["files"]} == {"manuscript", "final"}
     assert first.get(final["url"]).status_code == 403
+
+
+def test_ai_review_analysis_workflow(clients, monkeypatch):
+    admin, author, first, second = (
+        clients("admin"),
+        clients("author"),
+        clients("expert1"),
+        clients("expert2"),
+    )
+    path = "/api/admin/papers/3/ai-analysis"
+    first_task, second_task = [
+        assert_ok(expert.get("/api/reviews"))[0]["id"] for expert in (first, second)
+    ]
+    paper = assert_ok(admin.get("/api/papers/3"))
+    expert_name = assert_ok(first.get("/api/auth/me"))["name"]
+    author_name = paper["authors"][0]["name"]
+    payload = review_payload()
+    payload["comments"] += f"联系{expert_name}和{author_name}，邮箱 lab@example.org。"
+    assert_ok(first.put(f"/api/reviews/{first_task}", json=payload))
+    assert_ok(
+        second.put(
+            f"/api/reviews/{second_task}",
+            json={**review_payload(), "submit": False, "comments": "未提交的评审草稿"},
+        )
+    )
+    assert clients().post(path).status_code == 401
+    assert author.post(path).status_code == first.post(path).status_code == 403
+    assert admin.post("/api/admin/papers/9999/ai-analysis").status_code == 404
+    assert admin.post(path).status_code == 409
+    assert_ok(second.put(f"/api/reviews/{second_task}", json=review_payload()))
+    before = assert_ok(admin.get("/api/papers/3"))
+    assert before["status"] == "reviewed"
+    monkeypatch.setattr(config, "DEEPSEEK_API_KEY", "")
+    assert admin.post(path).status_code == 503
+
+    expected = {
+        "summary": "两位专家认可论文与会议主题的契合度。",
+        "strengths": ["实验设计合理。"],
+        "weaknesses": ["缺少消融实验。"],
+        "disagreements": [],
+        "suggestions": ["核查实验对比是否充分。"],
+    }
+    outputs = iter([None, "", "{}", json.dumps(expected)])
+    calls = []
+
+    def deepseek(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        assert request.url.path == "/chat/completions"
+        assert body["response_format"] == {"type": "json_object"}
+        content = next(outputs)
+        if content is None:
+            raise httpx.ReadTimeout("simulated timeout", request=request)
+        return httpx.Response(
+            200,
+            json={"choices": [{"finish_reason": "stop", "message": {"content": content}}]},
+        )
+
+    real_openai = ai_service.OpenAI
+
+    def client_factory(**kwargs):
+        transport = httpx.MockTransport(deepseek)
+        return real_openai(**kwargs, http_client=httpx.Client(transport=transport))
+
+    monkeypatch.setattr(config, "DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setattr(config, "DEEPSEEK_BASE_URL", "https://deepseek.example")
+    monkeypatch.setattr(ai_service, "OpenAI", client_factory)
+    assert admin.post(path).status_code == 504
+    assert admin.post(path).status_code == 502
+    assert admin.post(path).status_code == 502
+    assert assert_ok(admin.post(path)) == expected
+    assert len(calls) == 4  # Each manual attempt made exactly one request.
+    model_input = calls[-1]["messages"][1]["content"]
+    data = json.loads(model_input)
+    assert set(data) == {"keywords", "reviews"}
+    assert [r["reviewer"] for r in data["reviews"]] == ["专家 1", "专家 2"]
+    assert all(r["recommendation"] == "accept" for r in data["reviews"])
+    for hidden in (expert_name, author_name, "lab@example.org", "未提交的评审草稿"):
+        assert hidden not in model_input
+    assert assert_ok(admin.get("/api/papers/3")) == before
 
 
 def test_expert_import_atomic_and_template(clients):
