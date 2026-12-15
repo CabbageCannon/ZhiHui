@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { api, json, upload, useAction } from "./api";
 import { useApp } from "./context";
 import type { Keyword, User } from "./types";
@@ -11,9 +11,25 @@ export function LoginPage() {
   const [register, setRegister] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // Browsers can ignore autocomplete="off" on login forms.
+  const [emailReady, setEmailReady] = useState(false);
+  const [passwordReady, setPasswordReady] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [registrationMessage, setRegistrationMessage] = useState("");
   const action = useAction();
   const navigate = useNavigate();
+
+  function changeMode(next: boolean) {
+    if (next === register) return;
+    setEmail("");
+    setPassword("");
+    setEmailReady(false);
+    setPasswordReady(false);
+    setShowPassword(false);
+    setRegistrationMessage("");
+    setRegister(next);
+  }
+
   return (
     <div className="container login-layout" id="main">
       <div className="login-intro">
@@ -45,14 +61,16 @@ export function LoginPage() {
           <button
             type="button"
             className={!register ? "active" : ""}
-            onClick={() => setRegister(false)}
+            disabled={action.busy}
+            onClick={() => changeMode(false)}
           >
             登录系统
           </button>
           <button
             type="button"
             className={register ? "active" : ""}
-            onClick={() => setRegister(true)}
+            disabled={action.busy}
+            onClick={() => changeMode(true)}
           >
             作者注册
           </button>
@@ -69,6 +87,8 @@ export function LoginPage() {
           </p>
         )}
         <form
+          key={register ? "register" : "login"}
+          autoComplete="off"
           onSubmit={async (e) => {
             e.preventDefault();
             if (register) {
@@ -79,8 +99,8 @@ export function LoginPage() {
                 ),
               );
               if (r) {
+                changeMode(false);
                 setRegistrationMessage(r.message);
-                setRegister(false);
               }
             } else {
               const result = await action.run(() =>
@@ -96,24 +116,49 @@ export function LoginPage() {
           <Field
             label="邮箱地址"
             type="email"
-            autoComplete="email"
+            autoComplete="off"
             placeholder="yourname@university.edu"
             required
+            readOnly={!emailReady}
+            onFocus={() => setEmailReady(true)}
+            onPointerDown={() => setEmailReady(true)}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
           {!register && (
-            <Field
-              label="登录密码"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div className="field login-password">
+              <label htmlFor="login-password">
+                登录密码<b className="required"> *</b>
+              </label>
+              <div className="login-password-input">
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="off"
+                  required
+                  readOnly={!passwordReady}
+                  onFocus={() => setPasswordReady(true)}
+                  onPointerDown={() => setPasswordReady(true)}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="icon-button login-password-toggle"
+                  aria-controls="login-password"
+                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                  onClick={() => setShowPassword((shown) => !shown)}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
           )}
           <Feedback error={action.error} message={registrationMessage} />
-          <button className="button primary full" disabled={action.busy}>
+          <button
+            className="button primary full"
+            disabled={action.busy || !email.trim() || (!register && !password)}
+          >
             {action.busy
               ? "正在处理…"
               : register
@@ -132,11 +177,13 @@ export function LoginPage() {
                 ["管理员", "admin", "Admin123!"],
               ].map(([label, name, pass]) => (
                 <button
+                  type="button"
                   className="button compact"
                   key={name}
                   onClick={() => {
                     setEmail(name + "@conference.example.com");
                     setPassword(pass);
+                    setShowPassword(false);
                   }}
                 >
                   {label}

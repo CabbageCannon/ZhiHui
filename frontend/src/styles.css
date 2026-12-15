@@ -1240,6 +1240,25 @@ input[type="radio"] {
 .login-card form {
   margin-top: 1.5rem;
 }
+.login-password > label {
+  color: #4c6155;
+}
+.login-password-input {
+  position: relative;
+}
+.login-card .login-password-input input {
+  padding-right: 3rem;
+}
+.login-password-input input::-ms-reveal {
+  display: none;
+}
+.login-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
 .demo-accounts {
   border-top: 1px solid var(--border);
   margin-top: 1.6rem;
